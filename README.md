@@ -4,7 +4,7 @@ A reusable tool for letting an AI coding agent (Claude Code) **observe and drive
 
 The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = the three-channel architecture, `0003` = build progress). Start there.
 
-## What works today (milestones M0–M1)
+## What works today (milestones M0–M2)
 
 **Channel #1 — live socket bridge (M0).** A tiny in-game plugin opens a loopback TCP listener; a dumb CLI client sends one JSON command and prints the JSON reply. Works on the live GUI game you're playing _and_ on a headless server, because OpenRCT2 services sockets every frame regardless of pause.
 
@@ -21,15 +21,26 @@ The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = 
    → Read out.png                                                 # Claude sees the result
 ```
 
+**Channel #3 — headless one-shot harness (M2).** Automated, human-free, CI-able: boot the game headless, wait for the bridge, run a scripted command sequence over the socket, then guarantee teardown. No new plugin — it drives the _same_ bridge (which M0 proved answers under `host --headless`), so the harness is pure Node orchestration around boot → readiness → teardown.
+
+```text
+ node harness/run.mjs "<park>.park" ping '{"cmd":"dumpRides"}' '{"cmd":"save","name":"m2-probe"}'
+   → spawns `host <park> --headless`, poll-connects until the bridge answers,
+     runs each command, prints the JSON reply array, then SIGTERMs the process
+```
+
 ## Layout
 
 | Path | What |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `bridge/src/` | The OpenRCT2 bridge plugin (TypeScript, built with esbuild). `bridge.ts` = socket wiring, `framing.ts` = pure NDJSON frame splitter, `protocol.ts` = command dispatch + name sanitization. |
 | `client/probe.mjs` | The dumb Node `net` CLI Claude drives over the bridge. Zero dependencies. |
+| `client/probeClient.mjs` | The shared loopback client behind `probe.mjs` and the harness: pure `normalizePayload` + async `sendCommand`. |
 | `client/shot.mjs` | The dumb CLI that turns a saved `.park` into a PNG via the `screenshot` subcommand. |
 | `client/shotArgs.mjs` | Pure zoom-validation and park/out path-resolution helpers `shot.mjs` uses (extracted so they're unit-testable). |
 | `client/localConfig.mjs` | Resolves per-machine paths (`OPENRCT2_BIN`, `OPENRCT2_PATH`) from env or `config/local-dev.json`. |
+| `harness/session.mjs` | The M2 lifecycle primitive `runHeadlessSession`: boot headless → poll-connect readiness → run commands → guaranteed teardown. Game-coupled, so exercised by the live run, not the unit floor. |
+| `harness/run.mjs` | The dumb CLI over `runHeadlessSession`: `node harness/run.mjs <park> [<cmd> …]` → prints the JSON reply array. |
 | `test/` | Vitest unit suite over the pure logic (framing, sanitization, error paths, shot args, config). See [Testing](#testing). |
 | `build.mjs` | esbuild build. `--dev` copies the bundle straight into the OpenRCT2 `plugin/` dir. |
 | `script/downloadAndSaveApiDeclarationFile.js` | Pulls `openrct2.d.ts` from the `develop` branch into `lib/` (typecheck canary). |
@@ -90,6 +101,17 @@ node client/shot.mjs probe-shot.park out.png 0      # optional zoom (default 1; 
 
 It shells out to `openrct2 screenshot … giant <zoom> 0` and prints the output path; `Read` that PNG. Rotation is fixed at 0 (the giant-screenshot path has a rotation bug for 1–3, `pape-docs/0001`).
 
+### Headless harness (M2)
+
+For automated, human-free repro, the harness boots the game headless, waits for the bridge, runs a scripted sequence over the socket, and tears the process down — no GUI, self-reaping:
+
+```sh
+node harness/run.mjs "Botany Breakers.park" ping '{"cmd":"dumpRides"}'
+node harness/run.mjs "my.park" '{"cmd":"save","name":"m2-probe"}'   # then shot.mjs m2-probe.park … to see it
+```
+
+It prints a JSON array of replies (one per command). A bridge `{ error }` reply is a valid answer; it exits non-zero only if the game never became ready, a path/config is wrong, or a command's transport failed. Because a `save` persists to `save/<name>.park`, the natural pairing is `harness/run.mjs … save` then `client/shot.mjs` on the saved park — channel #3 feeding channel #2 with no human in the loop.
+
 ⚠️ **`eval` executes arbitrary expressions against live game state.** It's safe here only because the listener is loopback-bound and this is a local dev tool driving your own game. It **must not** ship in a distributed or hosted build. Not for production.
 
 🚫 The bridge never calls `context.captureImage()` — it hard-crashes a headless process (see `pape-docs/0001`). All visuals go through the CLI `screenshot` subcommand (`client/shot.mjs`) on a saved file instead.
@@ -102,13 +124,13 @@ npm run test:watch
 npm run test:cov  # with a v8 coverage report (hard floor enforced)
 ```
 
-The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), and **config** precedence (`localConfig.mjs`). The deliberately-dumb I/O glue and the live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game. See `pape-docs/0004`.
+The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game. See `pape-docs/0004`.
 
 ## Roadmap
 
 - **M0 ✅ Live socket bridge + CLI client.**
 - **M1 ✅ CLI screenshot verify.** Visual ground truth: `save` over the bridge → `openrct2 screenshot` on the saved park → `Read` the PNG.
-- **M2 — Headless one-shot harness.** Boot a fixture `.park` headless, repro + dump JSON, wrapper parses. (M0 already proved the bridge answers under headless host, which is a running start.)
+- **M2 ✅ Headless one-shot harness.** `harness/run.mjs <park> [<cmd> …]` boots `host --headless`, poll-connects for bridge readiness, drives a scripted sequence over the socket, prints the JSON reply array, and guarantees teardown. No new plugin — pure Node orchestration around the existing bridge.
 - **M3 — Fixtures, docs, CI.**
 
 See `pape-docs/0003` for live progress.
