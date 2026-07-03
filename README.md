@@ -25,10 +25,12 @@ The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = 
 
 | Path | What |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `bridge/src/` | The OpenRCT2 bridge plugin (TypeScript, built with esbuild). Opens the listener, dispatches commands. |
+| `bridge/src/` | The OpenRCT2 bridge plugin (TypeScript, built with esbuild). `bridge.ts` = socket wiring, `framing.ts` = pure NDJSON frame splitter, `protocol.ts` = command dispatch + name sanitization. |
 | `client/probe.mjs` | The dumb Node `net` CLI Claude drives over the bridge. Zero dependencies. |
 | `client/shot.mjs` | The dumb CLI that turns a saved `.park` into a PNG via the `screenshot` subcommand. |
+| `client/shotArgs.mjs` | Pure zoom-validation and park/out path-resolution helpers `shot.mjs` uses (extracted so they're unit-testable). |
 | `client/localConfig.mjs` | Resolves per-machine paths (`OPENRCT2_BIN`, `OPENRCT2_PATH`) from env or `config/local-dev.json`. |
+| `test/` | Vitest unit suite over the pure logic (framing, sanitization, error paths, shot args, config). See [Testing](#testing). |
 | `build.mjs` | esbuild build. `--dev` copies the bundle straight into the OpenRCT2 `plugin/` dir. |
 | `script/downloadAndSaveApiDeclarationFile.js` | Pulls `openrct2.d.ts` from the `develop` branch into `lib/` (typecheck canary). |
 | `config/local-dev.json` | Per-machine `OPENRCT2_PATH` + `OPENRCT2_BIN` (gitignored). |
@@ -91,6 +93,16 @@ It shells out to `openrct2 screenshot … giant <zoom> 0` and prints the output 
 ⚠️ **`eval` executes arbitrary expressions against live game state.** It's safe here only because the listener is loopback-bound and this is a local dev tool driving your own game. It **must not** ship in a distributed or hosted build. Not for production.
 
 🚫 The bridge never calls `context.captureImage()` — it hard-crashes a headless process (see `pape-docs/0001`). All visuals go through the CLI `screenshot` subcommand (`client/shot.mjs`) on a saved file instead.
+
+## Testing
+
+```sh
+npm test          # vitest run — the pure-logic unit suite
+npm run test:watch
+npm run test:cov  # with a v8 coverage report (hard floor enforced)
+```
+
+The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), and **config** precedence (`localConfig.mjs`). The deliberately-dumb I/O glue and the live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game. See `pape-docs/0004`.
 
 ## Roadmap
 
