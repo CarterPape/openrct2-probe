@@ -6,16 +6,16 @@ The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = 
 
 ## What works today (milestone M0)
 
-The **live socket bridge** (channel #1): a tiny in-game plugin opens a loopback TCP listener; a dumb CLI client sends one JSON command and prints the JSON reply. Works on the live GUI game you're playing *and* on a headless server, because OpenRCT2 services sockets every frame regardless of pause.
+The **live socket bridge** (channel #1): a tiny in-game plugin opens a loopback TCP listener; a dumb CLI client sends one JSON command and prints the JSON reply. Works on the live GUI game you're playing _and_ on a headless server, because OpenRCT2 services sockets every frame regardless of pause.
 
-```
+```text
  Claude → node client/probe.mjs '{"cmd":"dumpRides"}' → TCP 127.0.0.1:35711 → bridge plugin → JSON reply
 ```
 
 ## Layout
 
 | Path | What |
-| --- | --- |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `bridge/src/` | The OpenRCT2 bridge plugin (TypeScript, built with esbuild). Opens the listener, dispatches commands. |
 | `client/probe.mjs` | The dumb Node `net` CLI Claude drives. Zero dependencies. |
 | `build.mjs` | esbuild build. `--dev` copies the bundle straight into the OpenRCT2 `plugin/` dir. |
@@ -56,7 +56,7 @@ Override the target with `PROBE_HOST` / `PROBE_PORT` env vars (default `127.0.0.
 ### Commands
 
 | Command | Reply |
-| --- | --- |
+| ---------------------------------------- | --------------------------------------------------------- |
 | `ping` | `{ ok, mode, apiVersion }` |
 | `dumpRides` (opt. `type`, `name` filter) | `{ rides: [{ id, name, type, classification, status }] }` |
 | `getRide` (`id`) | one ride summary, or `{ error }` |

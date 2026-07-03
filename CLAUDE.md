@@ -4,11 +4,13 @@ Guidance for Claude Code working in `openrct2-probe`.
 
 ## What this is
 
-A (not-yet-built) reusable tool for letting an AI coding agent **observe and drive OpenRCT2 plugin behavior during development** — the feedback loop that lets Claude "see" what a plugin does in-game without a human watching the screen. It is **plugin-generic**; it was born diagnosing a behavior in `openrct2-colors-manager` (at `~/Developer/Archive/maintain/OpenRCT/openrct2-colors-manager`), but it is not specific to that plugin and lives on its own so any plugin can use it.
+A reusable tool for letting an AI coding agent **observe and drive OpenRCT2 plugin behavior during development** — the feedback loop that lets Claude "see" what a plugin does in-game without a human watching the screen. It is **plugin-generic**; it was born diagnosing a behavior in `openrct2-colors-manager` (at `~/Developer/Archive/maintain/OpenRCT/openrct2-colors-manager`), but it is not specific to that plugin and lives on its own so any plugin can use it.
 
-## Status: design-only
+## Status: M0 built (live socket bridge)
 
-Nothing is built yet. This repo currently holds **only the design**, captured in `pape-docs/` after a first-hand feasibility spike. Before writing any code, read `pape-docs/0001` (what actually works — hard-won, don't re-derive) and `pape-docs/0002` (the recommended architecture). See `pape-docs/0000` for the doc roster.
+Milestone **M0** is built and verified: the 🔌 socket bridge plugin (`bridge/src/`) + the dumb CLI client (`client/probe.mjs`) close the live loop (Claude → client → TCP → in-game plugin → JSON reply), proven end-to-end against the real v0.5.2 binary. Channels #2 (CLI screenshot) and #3 (headless harness) are not built yet. **`pape-docs/0003` is the cross-session build log** (roadmap M0–M3 + per-milestone done/verified/learnings) — read it first to see what's built and what's next.
+
+Before writing code, still read `pape-docs/0001` (what actually works — hard-won, don't re-derive) and `pape-docs/0002` (the recommended architecture). See `pape-docs/0000` for the doc roster.
 
 ## The design in one breath
 
@@ -31,6 +33,6 @@ All confirmed first-hand against `OpenRCT2.app` v0.5.2 (details + evidence in `0
 - Type declarations (`develop`, bleeding edge): <https://github.com/OpenRCT2/OpenRCT2/blob/develop/distribution/scripting/openrct2.d.ts>
 - Local test binary: `~/Developer/Archive/maintain/OpenRCT/OpenRCT2.app/Contents/MacOS/OpenRCT2` · user dir `~/Library/Application Support/OpenRCT2/`.
 
-## Toolchain (when built)
+## Toolchain (in place as of M0)
 
-Mirror colors-manager's minimal stack for the plugin side: **esbuild + `tsc --noEmit`**, with `lib/openrct2.d.ts` pulled from `develop` for types (typecheck against tomorrow's API as a canary). The CLI client can be plain Node (`net`). Keep the client dumb — the intelligence is in how Claude composes commands.
+Mirrors colors-manager's minimal stack for the plugin side: **esbuild + `tsc --noEmit`**, with `lib/openrct2.d.ts` pulled from `develop` for types (typecheck against tomorrow's API as a canary — run `npm run download-api` before `npm run typecheck`; the file is gitignored). `npm run build:dev` bundles and copies the plugin straight into the OpenRCT2 `plugin/` dir (path from `config/local-dev.json`, gitignored). The CLI client is plain Node (`net`), kept dumb — the intelligence is in how Claude composes commands. A fresh `npm install` needs `npm approve-scripts esbuild` before builds work.
