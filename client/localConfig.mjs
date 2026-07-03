@@ -11,13 +11,14 @@ import { dirname, join } from "node:path";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const configPath = join(repoRoot, "config", "local-dev.json");
 
-function readConfig() {
-    if (!existsSync(configPath)) return {};
+// Read the machine config, or `{}` if it's absent. `path` is injectable so tests can point it at a fixture instead of the real (gitignored) file; production callers use the module-relative default.
+export function readConfig(path = configPath) {
+    if (!existsSync(path)) return {};
     try {
-        return JSON.parse(readFileSync(configPath, "utf8"));
+        return JSON.parse(readFileSync(path, "utf8"));
     } catch (error) {
         throw new Error(
-            `localConfig: ${configPath} is not valid JSON: ${String(error)}`,
+            `localConfig: ${path} is not valid JSON: ${String(error)}`,
         );
     }
 }

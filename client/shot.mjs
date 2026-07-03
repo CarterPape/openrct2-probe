@@ -12,8 +12,9 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { isAbsolute, resolve, join } from "node:path";
+import { join } from "node:path";
 import { getPath } from "./localConfig.mjs";
+import { resolveOut, resolvePark, validateZoom } from "./shotArgs.mjs";
 
 function die(message) {
     process.stderr.write(`shot: ${message}\n`);
@@ -23,22 +24,20 @@ function die(message) {
 const [park, out, zoomArg] = process.argv.slice(2);
 if (!park || !out) die("usage: shot.mjs <park> <out.png> [zoom]");
 
-// Rotation is hardcoded 0: the giant-screenshot path has a rotation offset bug for 1–3 (0001). Zoom is the only visual knob we expose.
-const zoom = zoomArg ?? "1";
-if (!/^\d+$/.test(zoom))
-    die(`zoom must be a non-negative integer, got "${zoom}"`);
-
+// Zoom validation and path resolution live in shotArgs.mjs (pure + tested); getPath throws when a machine path is unset. Any of these throwing is a clean usage/config error, so surface it as a non-zero exit.
+let zoom;
 let bin;
 let saveDir;
 try {
+    zoom = validateZoom(zoomArg);
     bin = getPath("OPENRCT2_BIN");
     saveDir = join(getPath("OPENRCT2_PATH"), "save");
 } catch (error) {
     die(String(error.message ?? error));
 }
 
-const parkAbs = isAbsolute(park) ? park : join(saveDir, park);
-const outAbs = isAbsolute(out) ? out : resolve(process.cwd(), out);
+const parkAbs = resolvePark(park, saveDir);
+const outAbs = resolveOut(out, process.cwd());
 
 if (!existsSync(bin)) die(`OpenRCT2 binary not found at ${bin}`);
 if (!existsSync(parkAbs)) die(`park not found: ${parkAbs}`);
