@@ -58,6 +58,17 @@ function dispatch(req: Command): Reply {
             const ride = map.getRide(req.id);
             return ride ? summariseRide(ride) : { error: `no ride ${req.id}` };
         }
+        // Bake the live park to a .park file so the CLI `screenshot` subcommand can render it — the visual-verify loop (channel #2, pape-doc 0002). There is no plugin save-to-file *action* (0001), but the legacy console `save_park` command is reachable via console.executeLegacy, which is exactly the escape 0002 hypothesised.
+        // executeLegacy returns void and may run on the next tick, so we reply optimistically; the file's actual arrival is confirmed out-of-band by the caller (the shot step reads it). The name is sanitised so it can't escape the save dir.
+        case "save": {
+            const requested =
+                typeof req.name === "string" && req.name.length > 0
+                    ? req.name
+                    : "probe-shot";
+            const safeName = requested.replace(/[^A-Za-z0-9._-]/g, "_");
+            console.executeLegacy(`save_park ${safeName}`);
+            return { ok: true, name: safeName };
+        }
         // Dev-only escape hatch: evaluate an expression against live game state. Safe here ONLY because the listener is bound to 127.0.0.1 and this is a local developer tool driving your own game (live introspection is the whole point).
         // It runs inside OpenRCT2's QuickJS sandbox, not Node, and MUST NOT ship in a distributed/hosted build.
         case "eval": {
