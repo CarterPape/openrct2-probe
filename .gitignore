@@ -1,0 +1,29 @@
+# API declaration file (pulled from OpenRCT2 develop by script/downloadAndSaveApiDeclarationFile.js)
+lib/openrct2.d.ts
+
+# local config files (e.g. per-machine OPENRCT2_PATH)
+config/local*.json
+
+# build output
+dist
+
+# dependencies
+node_modules/
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# TypeScript cache
+*.tsbuildinfo
+
+# macOS
+.DS_Store
+
+# editor
+.vscode
+.idea
+
+# npm pack output
+*.tgz

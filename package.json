@@ -1,0 +1,34 @@
+{
+    "name": "openrct2-probe",
+    "version": "0.1.0",
+    "description": "Reusable tool for letting an AI coding agent observe and drive OpenRCT2 plugin behavior during development (socket bridge + CLI client + headless harness).",
+    "type": "module",
+    "scripts": {
+        "build": "node build.mjs",
+        "build:dev": "node build.mjs --dev",
+        "watch": "node build.mjs --watch",
+        "watch:dev": "node build.mjs --dev --watch",
+        "typecheck": "tsc --noEmit",
+        "download-api": "node ./script/downloadAndSaveApiDeclarationFile.js"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/CarterPape/openrct2-probe.git"
+    },
+    "author": "Carter Pape",
+    "license": "GPL-3.0",
+    "bugs": {
+        "url": "https://github.com/CarterPape/openrct2-probe/issues"
+    },
+    "homepage": "https://github.com/CarterPape/openrct2-probe#readme",
+    "devDependencies": {
+        "esbuild": "^0.25",
+        "typescript": "^5.7"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "allowScripts": {
+        "esbuild@0.25.12": true
+    }
+}
