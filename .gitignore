@@ -7,6 +7,9 @@ config/local*.json
 # build output
 dist
 
+# coverage output
+coverage
+
 # dependencies
 node_modules/
 

@@ -9,7 +9,10 @@
         "watch": "node build.mjs --watch",
         "watch:dev": "node build.mjs --dev --watch",
         "typecheck": "tsc --noEmit",
-        "download-api": "node ./script/downloadAndSaveApiDeclarationFile.js"
+        "download-api": "node ./script/downloadAndSaveApiDeclarationFile.js",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "test:cov": "vitest run --coverage"
     },
     "repository": {
         "type": "git",
@@ -22,13 +25,16 @@
     },
     "homepage": "https://github.com/CarterPape/openrct2-probe#readme",
     "devDependencies": {
+        "@vitest/coverage-v8": "^3",
         "esbuild": "^0.25",
-        "typescript": "^5.7"
+        "typescript": "^5.7",
+        "vitest": "^3"
     },
     "engines": {
         "node": ">=20"
     },
     "allowScripts": {
-        "esbuild@0.25.12": true
+        "esbuild@0.25.12": true,
+        "esbuild@0.28.1": true
     }
 }
