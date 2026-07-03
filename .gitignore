@@ -4,6 +4,9 @@ lib/openrct2.d.ts
 # local config files (e.g. per-machine OPENRCT2_PATH)
 config/local*.json
 
+# machine-local Claude notes (pape-doc pointers imported by CLAUDE.md)
+CLAUDE.local.md
+
 # build output
 dist
 

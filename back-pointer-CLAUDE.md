@@ -1,6 +1,6 @@
 # OpenRCT2 plugin dev — the `openrct2-probe` observation tool is available
 
-This file is a **back-pointer**, not project docs. It's git-tracked in `openrct2-probe` (at `~/Developer/openrct2-probe`) and symlinked in as `~/Developer/Archive/maintain/OpenRCT/CLAUDE.md`, so every Claude session started in an OpenRCT2 plugin project under that directory learns that a purpose-built tool exists for **watching and driving plugin behavior in-game without a human at the screen**. Reach for it instead of asking Carter to eyeball the game. It's coupled to what's actually built in the probe repo, so it's tracked there rather than living as a loose file here.
+This file is a **back-pointer**, not project docs. It lives in the `openrct2-probe` repo and is meant to be symlinked into your OpenRCT2 plugin projects as their `CLAUDE.md`, so every Claude session started in such a project learns that a purpose-built tool exists for **watching and driving plugin behavior in-game without a human at the screen**. Reach for it instead of asking a human to eyeball the game. It's coupled to what's actually built in the probe repo, so it's tracked there rather than copied loosely into each project.
 
 ## What it is
 
@@ -14,10 +14,10 @@ Full design, command reference, and hard-won gotchas live in the probe repo's ow
 
 ## Using it (from a plugin project)
 
-One-time setup: the bridge plugin must be built into the game's `plugin/` dir, and `~/Developer/openrct2-probe/config/local-dev.json` must hold this machine's `OPENRCT2_PATH` + `OPENRCT2_BIN`.
+One-time setup: the bridge plugin must be built into the game's `plugin/` dir, and the probe repo's `config/local-dev.json` must hold this machine's `OPENRCT2_PATH` + `OPENRCT2_BIN`.
 
 ```sh
-P=~/Developer/openrct2-probe
+P=/path/to/openrct2-probe   # wherever you cloned the probe repo
 
 # Build the bridge plugin into the game's plugin/ dir (once, and after any probe change)
 ( cd "$P" && npm run build:dev )
