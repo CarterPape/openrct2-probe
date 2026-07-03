@@ -1,0 +1,37 @@
+name: Node.js CI
+
+on:
+    push:
+        branches: ["main"]
+    pull_request:
+        branches: ["main"]
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version-file: ".nvmrc"
+                  cache: "npm"
+
+            # Typecheck against OpenRCT2 `develop` (bleeding-edge API) as a canary: a break here warns us the plugin API is drifting before it ships.
+            - name: Download and save latest OpenRCT2 API declaration file
+              run: npm run download-api
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            # `test:cov`, not `test`, so CI also enforces the 100-line coverage floor (the load-bearing discipline from pape-doc 0004 — a drop means a Node-testable line went untested).
+            - name: Test (with coverage floor)
+              run: npm run test:cov
+
+            - name: Build
+              run: npm run build

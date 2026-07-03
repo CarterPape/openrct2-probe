@@ -4,7 +4,7 @@ A reusable tool for letting an AI coding agent (Claude Code) **observe and drive
 
 The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = the three-channel architecture, `0003` = build progress). Start there.
 
-## What works today (milestones M0–M2)
+## What works today (milestones M0–M3)
 
 **Channel #1 — live socket bridge (M0).** A tiny in-game plugin opens a loopback TCP listener; a dumb CLI client sends one JSON command and prints the JSON reply. Works on the live GUI game you're playing _and_ on a headless server, because OpenRCT2 services sockets every frame regardless of pause.
 
@@ -45,6 +45,7 @@ The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = 
 | `build.mjs` | esbuild build. `--dev` copies the bundle straight into the OpenRCT2 `plugin/` dir. |
 | `script/downloadAndSaveApiDeclarationFile.js` | Pulls `openrct2.d.ts` from the `develop` branch into `lib/` (typecheck canary). |
 | `config/local-dev.json` | Per-machine `OPENRCT2_PATH` + `OPENRCT2_BIN` (gitignored). |
+| `.github/workflows/node.js.yml` | CI: `download-api` → `npm ci` → typecheck (against `develop`) → `test:cov` (coverage floor) → build. See [CI](#ci). |
 | `pape-docs/` | Design + build-progress notes. |
 
 ## Setup
@@ -126,14 +127,23 @@ npm run test:cov  # with a v8 coverage report (hard floor enforced)
 
 The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game. See `pape-docs/0004`.
 
+## CI
+
+`.github/workflows/node.js.yml` runs on every push/PR to `main`, mirroring the toolchain gates locally in one clean-install pass: `download-api` → `npm ci` → `typecheck` → `test:cov` → `build`. Two things earn their place beyond a plain build:
+
+- **Typecheck against `develop`.** CI re-fetches `lib/openrct2.d.ts` from OpenRCT2's bleeding-edge branch and typechecks against it, so an upstream API change that will break the plugin shows up as a red build _before_ it ships — a canary, not a pin.
+- **`test:cov`, not `test`.** CI enforces the 100-line coverage floor (`pape-docs/0004`), so a Node-testable line landing without a test fails the build.
+
+The workflow runs no OpenRCT2 binary — the real-game integration (channels #2/#3) is driven locally by the harness, not on the runner.
+
 ## Roadmap
 
 - **M0 ✅ Live socket bridge + CLI client.**
 - **M1 ✅ CLI screenshot verify.** Visual ground truth: `save` over the bridge → `openrct2 screenshot` on the saved park → `Read` the PNG.
 - **M2 ✅ Headless one-shot harness.** `harness/run.mjs <park> [<cmd> …]` boots `host --headless`, poll-connects for bridge readiness, drives a scripted sequence over the socket, prints the JSON reply array, and guarantees teardown. No new plugin — pure Node orchestration around the existing bridge.
-- **M3 — Fixtures, docs, CI.**
+- **M3 ✅ CI.** GitHub Actions runs `download-api` → `npm ci` → typecheck → `test:cov` → build on every push/PR to `main`. Bundled `.park` fixtures were **cut** deliberately: the harness takes the park as an argument, CI runs no game binary, and a committed park blob would be license-murky dead weight. See [CI](#ci).
 
-See `pape-docs/0003` for live progress.
+See `pape-docs/0003` for the full build log.
 
 ## License
 
