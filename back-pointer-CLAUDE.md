@@ -10,7 +10,7 @@ This file is a **back-pointer**, not project docs. It's git-tracked in `openrct2
 2. 📸 **Screenshot verify** — turn a saved `.park` into a PNG you can `Read` (the visual ground truth a text-only channel can't give you).
 3. 🤖 **Headless one-shot harness** — boot the game headless, run a scripted command sequence over the bridge, tear the process down. Deterministic, human-free, CI-able — the regression-test form.
 
-Full design, command reference, and hard-won gotchas live in the probe repo's own `CLAUDE.md`, `README.md`, and `pape-docs/` — read those before leaning on it.
+Full design, command reference, and hard-won gotchas live in the probe repo's own `README.md` and `CLAUDE.md` — read those before leaning on it.
 
 ## Using it (from a plugin project)
 

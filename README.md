@@ -2,7 +2,7 @@
 
 A reusable tool for letting an AI coding agent (Claude Code) **observe and drive OpenRCT2 plugin behavior during development** — the feedback loop that lets Claude "see" what a plugin does in-game without a human watching the screen. Plugin-generic: it was born diagnosing `openrct2-colors-manager`, but nothing here is specific to that plugin.
 
-The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = the three-channel architecture, `0003` = build progress). Start there.
+Three composable channels — a live socket bridge, CLI screenshot verify, and a headless one-shot harness — described below.
 
 ## What works today (milestones M0–M3)
 
@@ -46,7 +46,6 @@ The design lives in `pape-docs/` (`0001` = what was proven first-hand, `0002` = 
 | `script/downloadAndSaveApiDeclarationFile.js` | Pulls `openrct2.d.ts` from the `develop` branch into `lib/` (typecheck canary). |
 | `config/local-dev.json` | Per-machine `OPENRCT2_PATH` + `OPENRCT2_BIN` (gitignored). |
 | `.github/workflows/node.js.yml` | CI: `download-api` → `npm ci` → typecheck (against `develop`) → `test:cov` (coverage floor) → build. See [CI](#ci). |
-| `pape-docs/` | Design + build-progress notes. |
 
 ## Setup
 
@@ -100,7 +99,7 @@ node client/shot.mjs probe-shot.park out.png        # a bare park name resolves 
 node client/shot.mjs probe-shot.park out.png 0      # optional zoom (default 1; 0 = full detail, huge)
 ```
 
-It shells out to `openrct2 screenshot … giant <zoom> 0` and prints the output path; `Read` that PNG. Rotation is fixed at 0 (the giant-screenshot path has a rotation bug for 1–3, `pape-docs/0001`).
+It shells out to `openrct2 screenshot … giant <zoom> 0` and prints the output path; `Read` that PNG. Rotation is fixed at 0 (the giant-screenshot path has a rotation bug for rotations 1–3).
 
 ### Headless harness (M2)
 
@@ -115,7 +114,7 @@ It prints a JSON array of replies (one per command). A bridge `{ error }` reply 
 
 ⚠️ **`eval` executes arbitrary expressions against live game state.** It's safe here only because the listener is loopback-bound and this is a local dev tool driving your own game. It **must not** ship in a distributed or hosted build. Not for production.
 
-🚫 The bridge never calls `context.captureImage()` — it hard-crashes a headless process (see `pape-docs/0001`). All visuals go through the CLI `screenshot` subcommand (`client/shot.mjs`) on a saved file instead.
+🚫 The bridge never calls `context.captureImage()` — it hard-crashes a headless process (SIGABRT in the paint pipeline, which a headless server has no graphics subsystem for). All visuals go through the CLI `screenshot` subcommand (`client/shot.mjs`) on a saved file instead.
 
 ## Testing
 
@@ -125,14 +124,14 @@ npm run test:watch
 npm run test:cov  # with a v8 coverage report (hard floor enforced)
 ```
 
-The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game. See `pape-docs/0004`.
+The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game.
 
 ## CI
 
 `.github/workflows/node.js.yml` runs on every push/PR to `main`, mirroring the toolchain gates locally in one clean-install pass: `download-api` → `npm ci` → `typecheck` → `test:cov` → `build`. Two things earn their place beyond a plain build:
 
 - **Typecheck against `develop`.** CI re-fetches `lib/openrct2.d.ts` from OpenRCT2's bleeding-edge branch and typechecks against it, so an upstream API change that will break the plugin shows up as a red build _before_ it ships — a canary, not a pin.
-- **`test:cov`, not `test`.** CI enforces the 100-line coverage floor (`pape-docs/0004`), so a Node-testable line landing without a test fails the build.
+- **`test:cov`, not `test`.** CI enforces the 100-line coverage floor, so a Node-testable line landing without a test fails the build.
 
 The workflow runs no OpenRCT2 binary — the real-game integration (channels #2/#3) is driven locally by the harness, not on the runner.
 
@@ -142,8 +141,6 @@ The workflow runs no OpenRCT2 binary — the real-game integration (channels #2/
 - **M1 ✅ CLI screenshot verify.** Visual ground truth: `save` over the bridge → `openrct2 screenshot` on the saved park → `Read` the PNG.
 - **M2 ✅ Headless one-shot harness.** `harness/run.mjs <park> [<cmd> …]` boots `host --headless`, poll-connects for bridge readiness, drives a scripted sequence over the socket, prints the JSON reply array, and guarantees teardown. No new plugin — pure Node orchestration around the existing bridge.
 - **M3 ✅ CI.** GitHub Actions runs `download-api` → `npm ci` → typecheck → `test:cov` → build on every push/PR to `main`. Bundled `.park` fixtures were **cut** deliberately: the harness takes the park as an argument, CI runs no game binary, and a committed park blob would be license-murky dead weight. See [CI](#ci).
-
-See `pape-docs/0003` for the full build log.
 
 ## License
 
