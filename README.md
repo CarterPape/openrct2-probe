@@ -75,6 +75,7 @@ node client/probe.mjs ping                 # {"ok":true,"mode":"normal","apiVers
 node client/probe.mjs '{"cmd":"dumpRides"}'
 node client/probe.mjs '{"cmd":"dumpRides","type":32}'   # filter by ride type
 node client/probe.mjs '{"cmd":"getRide","id":0}'
+node client/probe.mjs '{"cmd":"dumpRide","id":0}'        # curated bundle: colours, shop items, ratings
 node client/probe.mjs '{"cmd":"eval","expr":"map.rides.length"}'
 ```
 
@@ -85,8 +86,9 @@ Override the target with `PROBE_HOST` / `PROBE_PORT` env vars (default `127.0.0.
 | Command | Reply |
 | ---------------------------------------- | --------------------------------------------------------- |
 | `ping` | `{ ok, mode, apiVersion }` |
-| `dumpRides` (opt. `type`, `name` filter) | `{ rides: [{ id, name, type, classification, status }] }` |
+| `dumpRides` (opt. `type`, `name` filter; opt. `verbose`) | `{ rides: [{ id, name, type, classification, status }] }` — with `verbose:true`, each ride is the full `dumpRide` bundle |
 | `getRide` (`id`) | one ride summary, or `{ error }` |
+| `dumpRide` (`id`) | curated bundle — `{ id, name, type, classification, status, colourSchemes, vehicleColours, price, excitement, intensity, nausea, object:{ name, shopItem, shopItemSecondary } }`, or `{ error }` |
 | `save` (opt. `name`, default `probe-shot`) | `{ ok, name }` — bakes the live park to `save/<name>.park` (via legacy console `save_park`) |
 | `eval` (`expr`) | `{ value }` — **dev-only escape hatch**, see below |
 
