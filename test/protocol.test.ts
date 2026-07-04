@@ -5,6 +5,7 @@ import {
     dispatch,
     handleLine,
     safeParkName,
+    traceEntryFrom,
 } from "../bridge/src/protocol";
 
 // Only the pure branches are exercised here: safeParkName, handleLine's parse/validation, and dispatch's argument-guard + unknown-cmd paths. The command bodies that read live game state (ping/dumpRides/save/valid getRide/valid eval) touch ambient globals and belong to integration testing (≈ M2), per pape-doc 0004.
@@ -75,6 +76,49 @@ describe("dispatch", () => {
         expect(dispatch({ cmd: "dumpRide", id: "3" })).toEqual({
             error: "dumpRide needs a numeric id",
         });
+    });
+
+    it("guards trace against a missing subcommand", () => {
+        expect(dispatch({ cmd: "trace" })).toEqual({
+            error: "trace needs start|drain|stop",
+        });
+    });
+
+    // drain touches only the pure buffer (no game globals), so it's exercised here; with nothing traced it returns an empty batch. start/stop arm and dispose the live subscription and belong to the harness.
+    it("drains an empty trace buffer to no entries", () => {
+        expect(dispatch({ cmd: "trace", drain: true })).toEqual({
+            entries: [],
+        });
+    });
+});
+
+describe("traceEntryFrom", () => {
+    // Stubs standing in for a GameActionEventArgs: traceEntryFrom only reads .action/.result/.args, so plain objects exercise every branch of the dual-source ride resolution.
+    it("prefers the ride id from the action result (where ridecreate reports it)", () => {
+        const entry = traceEntryFrom({
+            action: "ridecreate",
+            result: { ride: 7 },
+            args: { ride: 99 },
+        } as unknown as GameActionEventArgs);
+        expect(entry).toEqual({ action: "ridecreate", ride: 7 });
+    });
+
+    it("falls back to the args ride id when the result carries none", () => {
+        const entry = traceEntryFrom({
+            action: "ridesetappearance",
+            result: {},
+            args: { ride: 3 },
+        } as unknown as GameActionEventArgs);
+        expect(entry).toEqual({ action: "ridesetappearance", ride: 3 });
+    });
+
+    it("yields a null ride when neither result nor args carries one", () => {
+        const entry = traceEntryFrom({
+            action: "setcheataction",
+            result: {},
+            args: {},
+        } as unknown as GameActionEventArgs);
+        expect(entry).toEqual({ action: "setcheataction", ride: null });
     });
 });
 

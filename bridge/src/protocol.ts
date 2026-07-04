@@ -1,5 +1,7 @@
 // The bridge's command layer: parse a line, dispatch it, return a JSON-serialisable reply. Extracted from bridge.ts so the framing, sanitization, and error-path branches are testable without a live socket (pape-doc 0004).
-// The command bodies that read live game state (dumpRides/getRide/save/eval) still reference ambient globals (map/context/console/eval), but only when *called* — importing this module is side-effect-free, so tests can drive the pure branches with no game running.
+// The command bodies that read live game state (dumpRides/getRide/save/eval) still reference ambient globals (map/context/console/eval), but only when *called* — importing this module touches no game globals (the module-level trace buffer is just an empty array), so tests can drive the pure branches with no game running.
+
+import { createTraceBuffer } from "./traceBuffer";
 
 // A command is `{ cmd: string, ...args }`; a reply is any JSON-serialisable object. Both directions are newline-delimited over the raw TCP stream (see framing.ts).
 export interface Command {
@@ -38,6 +40,25 @@ export function buildRideBundle(ride: Ride): Reply {
         },
     };
 }
+
+// One buffered `trace` entry (pape-doc 0006): the action's name plus the ride it touched, if any.
+export interface TraceEntry {
+    action: string;
+    ride: number | null;
+}
+
+// Map an action.execute event to a compact trace entry. Resolves the ride id from the same dual source plugins use — the action *result* first (a ridecreate reports its new id there), then the *args* — falling back to null when neither carries one.
+// PURE: it only reads the event handed to it, so it's unit-tested with a stub event; the live context.subscribe that produces real events is game-coupled and lives in the trace command body below. The base GameActionResult/args types don't declare `ride` (it's on subtypes like RideCreateActionResult), so we read it through a narrow cast.
+export function traceEntryFrom(e: GameActionEventArgs): TraceEntry {
+    const result = e.result as { ride?: number } | undefined;
+    const args = e.args as { ride?: number } | undefined;
+    return { action: e.action, ride: result?.ride ?? args?.ride ?? null };
+}
+
+// Module-level trace state, shared across dispatch calls: the bounded buffer the observer fills, and the live subscription handle (null until `trace start` arms it). Both are created at import with no game access — createTraceBuffer is pure and the handle starts null — so importing protocol.ts stays game-free.
+const TRACE_CAP = 1000;
+const traceBuffer = createTraceBuffer<TraceEntry>(TRACE_CAP);
+let traceSub: IDisposable | null = null;
 
 // ── Live-game command bodies ──────────────────────────────────────────────
 // The code between the `v8 ignore` markers below reads ambient globals (map/context/console/eval) and only ever runs inside OpenRCT2's QuickJS engine — never under Vitest's V8 — so it can't be unit-covered even in principle (integration is M2's job, driving the real game). That is the ONLY sanctioned reason to `v8 ignore`: unit-untestable-in-principle. Anything not game-coupled must be tested, not ignored — so a coverage drop always means "add a test", never "lower the floor".
@@ -104,6 +125,30 @@ export function dispatch(req: Command): Reply {
                 ? buildRideBundle(ride)
                 : { error: `no ride ${req.id}` };
             /* v8 ignore stop */
+        }
+        // Buffered action-trace observer (pape-doc 0006): the leak-proof replacement for the eval-injected `globalThis.__trace` technique. `start` arms one server-side action.execute subscription that pushes each event (as a compact TraceEntry) into the bounded buffer; `drain` returns the buffered entries and clears them; `stop` disposes the subscription. Re-arming is idempotent — it resets the buffer and keeps the single subscription.
+        case "trace": {
+            // The start/stop branches (condition through closing brace) are game-coupled — they arm/dispose a live context.subscribe — so the whole `if` is v8-ignored; entering it needs a running game, and its brace never executes under Vitest.
+            /* v8 ignore start */
+            if (req.start === true) {
+                traceBuffer.drain(); // reset on (re)arm
+                traceSub ??= context.subscribe("action.execute", (e) =>
+                    traceBuffer.push(traceEntryFrom(e)),
+                );
+                return { ok: true };
+            }
+            /* v8 ignore stop */
+            // drain touches only the (pure) buffer, no game globals, so it stays unit-testable — and returns [] when nothing was traced.
+            if (req.drain === true) return { entries: traceBuffer.drain() };
+            /* v8 ignore start */
+            if (req.stop === true) {
+                traceSub?.dispose();
+                traceSub = null;
+                traceBuffer.drain();
+                return { ok: true };
+            }
+            /* v8 ignore stop */
+            return { error: "trace needs start|drain|stop" };
         }
         // Bake the live park to a .park file so the CLI `screenshot` subcommand can render it — the visual-verify loop (channel #2, pape-doc 0002). There is no plugin save-to-file *action* (0001), but the legacy console `save_park` command is reachable via console.executeLegacy, which is exactly the escape 0002 hypothesised.
         // executeLegacy returns void and may run on the next tick, so we reply optimistically; the file's actual arrival is confirmed out-of-band by the caller (the shot step reads it). The name is sanitised so it can't escape the save dir.

@@ -89,8 +89,22 @@ Override the target with `PROBE_HOST` / `PROBE_PORT` env vars (default `127.0.0.
 | `dumpRides` (opt. `type`, `name` filter; opt. `verbose`) | `{ rides: [{ id, name, type, classification, status }] }` — with `verbose:true`, each ride is the full `dumpRide` bundle |
 | `getRide` (`id`) | one ride summary, or `{ error }` |
 | `dumpRide` (`id`) | curated bundle — `{ id, name, type, classification, status, colourSchemes, vehicleColours, price, excitement, intensity, nausea, object:{ name, shopItem, shopItemSecondary } }`, or `{ error }` |
+| `trace` (`start` \| `drain` \| `stop`) | `start`/`stop` → `{ ok }`; `drain` → `{ entries: [{ action, ride }] }` — a buffered `action.execute` observer (arm → drive → drain), see below |
 | `save` (opt. `name`, default `probe-shot`) | `{ ok, name }` — bakes the live park to `save/<name>.park` (via legacy console `save_park`) |
 | `eval` (`expr`) | `{ value }` — **dev-only escape hatch**, see below |
+
+### Action trace
+
+To confirm a plugin _reacts_ to a game action, arm the observer, drive the action, then drain the buffer:
+
+```sh
+node client/probe.mjs '{"cmd":"trace","start":true}'                 # arm a buffered action.execute observer
+node client/probe.mjs '{"cmd":"eval","expr":"context.executeAction(\"parksetname\",{name:park.name})"}'
+node client/probe.mjs '{"cmd":"trace","drain":true}'                 # → {"entries":[{"action":"parksetname","ride":null}]}
+node client/probe.mjs '{"cmd":"trace","stop":true}'                  # dispose the subscription
+```
+
+Each entry is `{ action, ride }` — the ride id resolved from the action result (where `ridecreate` reports its new id), then the args, else `null`. Because `executeAction` runs on a later tick, `drain` on a _subsequent_ call after driving. The buffer is bounded (drops oldest at 1000). It's the leak-proof replacement for hand-injecting a `globalThis.__trace` observer over `eval`.
 
 ### Screenshot verify
 

@@ -11,6 +11,7 @@ export default defineConfig({
             include: [
                 "bridge/src/framing.ts",
                 "bridge/src/protocol.ts",
+                "bridge/src/traceBuffer.ts",
                 "client/shotArgs.mjs",
                 "client/localConfig.mjs",
                 "client/probeClient.mjs",
