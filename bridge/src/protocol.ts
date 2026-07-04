@@ -1,6 +1,7 @@
 // The bridge's command layer: parse a line, dispatch it, return a JSON-serialisable reply. Extracted from bridge.ts so the framing, sanitization, and error-path branches are testable without a live socket (pape-doc 0004).
-// The command bodies that read live game state (dumpRides/getRide/save/eval) still reference ambient globals (map/context/console/eval), but only when *called* — importing this module touches no game globals (the module-level trace buffer is just an empty array), so tests can drive the pure branches with no game running.
+// The command bodies that read live game state (dumpRides/getRide/save/eval/exec) still reference ambient globals (map/context/console/eval), but only when *called* — importing this module touches no game globals (the module-level trace buffer is just an empty array), so tests can drive the pure branches with no game running.
 
+import { DEFERRED, makeDeferredResponder } from "./deferred";
 import { createTraceBuffer } from "./traceBuffer";
 
 // A command is `{ cmd: string, ...args }`; a reply is any JSON-serialisable object. Both directions are newline-delimited over the raw TCP stream (see framing.ts).
@@ -10,6 +11,9 @@ export interface Command {
 }
 
 export type Reply = Record<string, unknown>;
+
+// The optional callback the socket loop hands to dispatch/handleLine so a command whose result lands on a later game tick (exec) can reply out-of-band; sync commands ignore it and return their Reply as before (pape-doc 0008/0009).
+export type Responder = (reply: Reply) => void;
 
 // Sanitise a requested park name into one that can't escape the save dir: default when empty, then collapse anything outside [A-Za-z0-9._-] to "_". The `../../etc/pwn ed` → `.._.._etc_pwn_ed` contract that the `save` command depends on.
 export function safeParkName(name: unknown): string {
@@ -55,6 +59,29 @@ export function traceEntryFrom(e: GameActionEventArgs): TraceEntry {
     return { action: e.action, ride: result?.ride ?? args?.ride ?? null };
 }
 
+// The validated shape of an `exec` command, or an error reply (pape-doc 0008). `mode` picks queryAction ("would this be allowed?", no commit) vs executeAction (commit); it defaults to execute.
+export interface ExecArgs {
+    action: string;
+    args: object;
+    mode: "execute" | "query";
+}
+
+// Validate + normalise an `exec` command into an ExecArgs, or return an `{error}` reply. PURE — it only reads the request, so it's the unit-tested seam; the game call it feeds (context.executeAction/queryAction) is game-coupled and v8-ignored in the exec case below.
+// Defaults: `args` → {} when absent; `mode` → "execute" when absent. Rejects a non-string/empty action, a non-object (or null/array) args, and any mode other than execute|query.
+// The return is a discriminated union (ExecArgs vs an explicit `{error}`), NOT `ExecArgs | Reply` — a Reply's index signature would let the `"error" in parsed` guard in dispatch fail to narrow, leaving `parsed.action` typed `unknown`. The explicit error shape makes the false branch narrow cleanly to ExecArgs.
+export function parseExecArgs(req: Command): ExecArgs | { error: string } {
+    if (typeof req.action !== "string" || req.action.length === 0)
+        return { error: "exec needs a string action" };
+    const mode = req.mode ?? "execute";
+    if (mode !== "execute" && mode !== "query")
+        return { error: "exec mode must be execute|query" };
+    // Default only when the key is truly absent (=== undefined), NOT via `??`: `null ?? {}` would silently accept an explicit `args:null`, but null is a present-but-invalid value we want to reject.
+    const args = req.args === undefined ? {} : req.args;
+    if (typeof args !== "object" || args === null || Array.isArray(args))
+        return { error: "exec args must be an object" };
+    return { action: req.action, args, mode };
+}
+
 // Module-level trace state, shared across dispatch calls: the bounded buffer the observer fills, and the live subscription handle (null until `trace start` arms it). Both are created at import with no game access — createTraceBuffer is pure and the handle starts null — so importing protocol.ts stays game-free.
 const TRACE_CAP = 1000;
 const traceBuffer = createTraceBuffer<TraceEntry>(TRACE_CAP);
@@ -94,7 +121,8 @@ function dumpRides(filter: Command): Reply {
 }
 /* v8 ignore stop */
 
-export function dispatch(req: Command): Reply {
+// `respond` is the out-of-band reply channel for deferred commands (exec): sync commands ignore it and return their Reply as today, so the return type stays plain `Reply` (DEFERRED is a frozen object assignable to it). Only exec, whose result lands on a later tick, uses `respond` and returns DEFERRED — the socket loop recognises DEFERRED and holds the reply open instead of writing it.
+export function dispatch(req: Command, respond?: Responder): Reply {
     switch (req.cmd) {
         case "ping":
             /* v8 ignore start */
@@ -172,13 +200,30 @@ export function dispatch(req: Command): Reply {
             }
             /* v8 ignore stop */
         }
+        // Drive a game action and return its GameActionResult in ONE round-trip (pape-doc 0008) — the structured, safe-subset counterpart to eval-ing a context.executeAction. executeAction's callback fires on the NEXT game tick, so a synchronous reply would carry `undefined`; instead exec returns DEFERRED and the callback replies out-of-band via `respond`. `mode:"query"` runs queryAction (would-this-be-allowed, no commit) instead of executeAction. Reach for exec first; eval stays the escape hatch.
+        case "exec": {
+            const parsed = parseExecArgs(req);
+            if ("error" in parsed) return parsed;
+            if (respond === undefined)
+                return { error: "exec needs a deferred transport" };
+            // The game block is one contiguous v8-ignored unit (it reads context.* + returns DEFERRED, running only in QuickJS): makeDeferredResponder's call-site lives INSIDE it because invoking it in Node would fall through to the undefined context global; the function itself is unit-tested directly in deferred.test.ts. The ignore wraps through the case's closing brace (0006 learning): every path returns before it, so a brace left outside reads uncovered. The two guards above (parse error, missing transport) sit before ignore-start and stay covered.
+            /* v8 ignore start */
+            const settle = makeDeferredResponder(respond);
+            const relay = (result: GameActionResult) => settle({ result });
+            // Branch the call rather than hoisting the method to a variable: a `queryAction | executeAction` union collapses their overloads and loses the (action:string, args:object) signature.
+            if (parsed.mode === "query")
+                context.queryAction(parsed.action, parsed.args, relay);
+            else context.executeAction(parsed.action, parsed.args, relay);
+            return DEFERRED;
+        }
+        /* v8 ignore stop */
         default:
             return { error: `unknown cmd: ${req.cmd}` };
     }
 }
 
 // Parse one newline-framed line and dispatch it. Malformed input (bad JSON, missing/non-string `cmd`) returns an error reply rather than throwing, so the socket loop never dies on garbage.
-export function handleLine(raw: string): Reply {
+export function handleLine(raw: string, respond?: Responder): Reply {
     let req: Command;
     try {
         req = JSON.parse(raw) as Command;
@@ -186,5 +231,5 @@ export function handleLine(raw: string): Reply {
         return { error: `bad json: ${String(error)}` };
     }
     if (typeof req.cmd !== "string") return { error: "missing cmd" };
-    return dispatch(req);
+    return dispatch(req, respond);
 }

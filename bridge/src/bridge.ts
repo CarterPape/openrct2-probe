@@ -5,6 +5,7 @@
 //   - NEVER context.captureImage() — it aborts a headless process. Screenshots go through the CLI `screenshot` subcommand on a saved file (a later milestone), never from here.
 //   - Sockets are serviced every frame regardless of pause, so this answers on the live GUI game you are actually playing, not just a headless server.
 
+import { DEFERRED } from "./deferred";
 import { feed } from "./framing";
 import { HOST, PORT } from "./pluginMeta";
 import { handleLine } from "./protocol";
@@ -18,7 +19,11 @@ export default function main(): void {
             const { lines, rest } = feed(buffer, String(data));
             buffer = rest;
             for (const line of lines) {
-                socket.write(JSON.stringify(handleLine(line)) + "\n");
+                // `respond` is the deferred-reply channel (pape-doc 0008): a command whose result lands on a later game tick (exec) returns DEFERRED and calls `respond` from its callback; everything else returns its reply and we write it immediately. Each shipped client sends one command per connection (probeClient.sendCommand resolves on the first reply then closes), so a deferred reply can't be reordered ahead of a later sync one.
+                const respond = (reply: unknown) =>
+                    socket.write(JSON.stringify(reply) + "\n");
+                const reply = handleLine(line, respond);
+                if (reply !== DEFERRED) respond(reply);
             }
         });
     });

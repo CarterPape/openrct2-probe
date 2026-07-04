@@ -9,6 +9,7 @@ export default defineConfig({
             provider: "v8",
             // Scope coverage to the pure targets this suite is responsible for; the deliberately-dumb I/O glue (probe.mjs, shot.mjs, run.mjs) and the game-coupled harness/session.mjs are verified end-to-end, not here, so they shouldn't drag the number. probeClient.mjs is included because its socket round-trip (sendCommand) is plain loopback TCP — testable against a throwaway local server, not game-coupled — so it earns coverage rather than exclusion.
             include: [
+                "bridge/src/deferred.ts",
                 "bridge/src/framing.ts",
                 "bridge/src/protocol.ts",
                 "bridge/src/traceBuffer.ts",

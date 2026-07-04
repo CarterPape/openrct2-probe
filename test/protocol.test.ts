@@ -4,6 +4,7 @@ import {
     buildRideBundle,
     dispatch,
     handleLine,
+    parseExecArgs,
     safeParkName,
     traceEntryFrom,
 } from "../bridge/src/protocol";
@@ -90,6 +91,20 @@ describe("dispatch", () => {
             entries: [],
         });
     });
+
+    // The exec argument guard (via parseExecArgs) surfaces here; the game call it feeds is v8-ignored, like save/eval.
+    it("guards exec against a non-string action", () => {
+        expect(dispatch({ cmd: "exec" })).toEqual({
+            error: "exec needs a string action",
+        });
+    });
+
+    // With valid args but no responder, exec can't defer a reply, so it errors here rather than reaching the game block — this is the covered path for a well-formed exec that dispatch alone (no socket loop) can exercise.
+    it("errors when exec is dispatched without a deferred transport", () => {
+        expect(dispatch({ cmd: "exec", action: "parksetname" })).toEqual({
+            error: "exec needs a deferred transport",
+        });
+    });
 });
 
 describe("traceEntryFrom", () => {
@@ -119,6 +134,57 @@ describe("traceEntryFrom", () => {
             args: {},
         } as unknown as GameActionEventArgs);
         expect(entry).toEqual({ action: "setcheataction", ride: null });
+    });
+});
+
+describe("parseExecArgs", () => {
+    it("rejects a missing or non-string action", () => {
+        expect(parseExecArgs({ cmd: "exec" })).toEqual({
+            error: "exec needs a string action",
+        });
+        expect(parseExecArgs({ cmd: "exec", action: "" })).toEqual({
+            error: "exec needs a string action",
+        });
+        expect(parseExecArgs({ cmd: "exec", action: 7 })).toEqual({
+            error: "exec needs a string action",
+        });
+    });
+
+    it("rejects a mode other than execute|query", () => {
+        expect(
+            parseExecArgs({ cmd: "exec", action: "ridecreate", mode: "nope" }),
+        ).toEqual({ error: "exec mode must be execute|query" });
+    });
+
+    it("rejects args that are null, an array, or a non-object", () => {
+        for (const args of [null, [1, 2], 42]) {
+            expect(
+                parseExecArgs({ cmd: "exec", action: "ridecreate", args }),
+            ).toEqual({ error: "exec args must be an object" });
+        }
+    });
+
+    it("defaults args to {} and mode to execute", () => {
+        expect(parseExecArgs({ cmd: "exec", action: "ridecreate" })).toEqual({
+            action: "ridecreate",
+            args: {},
+            mode: "execute",
+        });
+    });
+
+    it("passes through explicit args and mode:query", () => {
+        expect(
+            parseExecArgs({
+                cmd: "exec",
+                action: "ridecreate",
+                args: { rideType: 32 },
+                mode: "query",
+            }),
+        ).toEqual({
+            action: "ridecreate",
+            args: { rideType: 32 },
+            mode: "query",
+        });
     });
 });
 
