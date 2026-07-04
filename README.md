@@ -90,6 +90,7 @@ Override the target with `PROBE_HOST` / `PROBE_PORT` env vars (default `127.0.0.
 | `getRide` (`id`) | one ride summary, or `{ error }` |
 | `dumpRide` (`id`) | curated bundle — `{ id, name, type, classification, status, colourSchemes, vehicleColours, price, excitement, intensity, nausea, object:{ name, shopItem, shopItemSecondary } }`, or `{ error }` |
 | `trace` (`start` \| `drain` \| `stop`) | `start`/`stop` → `{ ok }`; `drain` → `{ entries: [{ action, ride }] }` — a buffered `action.execute` observer (arm → drive → drain), see below |
+| `exec` (`action`, opt. `args`, opt. `mode` = `execute` \| `query`) | `{ result }` — drives a game action and returns its `GameActionResult` in one call (e.g. `{ result: { ride, cost, error } }`), see below |
 | `save` (opt. `name`, default `probe-shot`) | `{ ok, name }` — bakes the live park to `save/<name>.park` (via legacy console `save_park`) |
 | `eval` (`expr`) | `{ value }` — **dev-only escape hatch**, see below |
 
@@ -105,6 +106,22 @@ node client/probe.mjs '{"cmd":"trace","stop":true}'                  # dispose t
 ```
 
 Each entry is `{ action, ride }` — the ride id resolved from the action result (where `ridecreate` reports its new id), then the args, else `null`. Because `executeAction` runs on a later tick, `drain` on a _subsequent_ call after driving. The buffer is bounded (drops oldest at 1000). It's the leak-proof replacement for hand-injecting a `globalThis.__trace` observer over `eval`.
+
+### Action exec
+
+Drive a game action and get its `GameActionResult` back in **one** round-trip — the structured, safe-subset counterpart to `eval`-ing a `context.executeAction`. `executeAction`'s callback fires on the _next_ game tick, so a raw `eval` returns `undefined` and forces a second probe call; `exec` holds its reply open across that tick:
+
+```sh
+# execute (commits) — the new ride id comes back inline, no follow-up dumpRides
+node client/probe.mjs '{"cmd":"exec","action":"ridecreate","args":{"rideType":32,"rideObject":0,"entranceObject":0,"colour1":0,"colour2":0,"inspectionInterval":0}}'
+# → {"result":{"ride":3,"cost":0,"error":0,"expenditureType":"ride_construction"}}
+
+# query (mode:"query") — "would this be allowed?", no commit
+node client/probe.mjs '{"cmd":"exec","action":"parksetname","args":{"name":"New Name"},"mode":"query"}'
+# → {"result":{"error":0,"cost":0}}   (park name unchanged)
+```
+
+Error results come back too (e.g. `{"result":{"error":3,"errorMessage":"Construction not possible while game is paused!"}}`). `mode` defaults to `execute`. Reach for `exec` first; `eval` stays the escape hatch for anything a named action can't express.
 
 ### Screenshot verify
 
@@ -140,7 +157,7 @@ npm run test:watch
 npm run test:cov  # with a v8 coverage report (hard floor enforced)
 ```
 
-The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization** and protocol **error paths** (`protocol.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game.
+The suite (`test/`) covers the logic with real edge cases that regresses silently and needs no running game: NDJSON **frame-splitting** (`framing.ts`), park-name **sanitization**, **exec argument validation** and protocol **error paths** (`protocol.ts`), the **deferred-reply one-shot** (`deferred.ts`), **shot** zoom/path resolution (`shotArgs.mjs`), **config** precedence (`localConfig.mjs`), and the client's **payload normalization + socket round-trip** (`probeClient.mjs` — `sendCommand` tested against a throwaway local `net` server, since it's plain loopback TCP, not game-coupled). The live-game command bodies (`ping`/`dumpRides`/`save`/`eval`/`exec`) and the game-coupled `harness/session.mjs` are **not** unit-tested — that's integration ground the headless harness (M2) covers by driving the real game.
 
 ## CI
 
